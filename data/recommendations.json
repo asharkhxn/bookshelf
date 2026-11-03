@@ -1,1 +1,80 @@
-[]
+[
+  {
+    "id": "sample-recommended-four-thousand-weeks",
+    "title": "Four Thousand Weeks",
+    "author": "Oliver Burkeman",
+    "genre": "Nonfiction",
+    "isbn": "9780374159122",
+    "coverId": 12043895,
+    "sourceKey": "/works/OL22355777W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  },
+  {
+    "id": "sample-recommended-the-song-of-achilles",
+    "title": "The Song of Achilles",
+    "author": "Madeline Miller",
+    "genre": "Romance",
+    "isbn": "9780062060624",
+    "coverId": 15160443,
+    "sourceKey": "/works/OL16509148W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  },
+  {
+    "id": "sample-recommended-the-creative-act",
+    "title": "The Creative Act",
+    "author": "Rick Rubin",
+    "genre": "Nonfiction",
+    "isbn": "9780593652886",
+    "coverId": 13316390,
+    "sourceKey": "/works/OL27955361W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  },
+  {
+    "id": "sample-recommended-circe",
+    "title": "Circe",
+    "author": "Madeline Miller",
+    "genre": "Fantasy",
+    "isbn": "9780316556347",
+    "coverId": 8283869,
+    "sourceKey": "/works/OL18012166W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  },
+  {
+    "id": "sample-recommended-a-gentleman-in-moscow",
+    "title": "A Gentleman in Moscow",
+    "author": "Amor Towles",
+    "genre": "Fiction",
+    "isbn": "9780143110439",
+    "coverId": 12064129,
+    "sourceKey": "/works/OL17797130W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  },
+  {
+    "id": "sample-recommended-the-thursday-murder-club",
+    "title": "The Thursday Murder Club",
+    "author": "Richard Osman",
+    "genre": "Mystery & Thriller",
+    "isbn": "9781984880987",
+    "coverId": 10867282,
+    "sourceKey": "/works/OL20878311W",
+    "notes": "",
+    "rating": 0,
+    "recommendedBy": "Sample recommendation",
+    "note": ""
+  }
+]

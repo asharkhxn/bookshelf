@@ -27,7 +27,6 @@ let toastTimer, detailOrigin, selectedBook, searchController, editingBook;
 let entryShelf = "recommended";
 let searchGeneration = 0;
 let searchTimer;
-let lastSearchStarted = 0;
 function cancelLookup() {
   clearTimeout(searchTimer);
   searchController?.abort();
@@ -35,7 +34,7 @@ function cancelLookup() {
   $("#lookup-results").removeAttribute("aria-busy");
   $("#lookup-form button").disabled = false;
 }
-function scheduleLookup(immediate = false) {
+function scheduleLookup() {
   cancelLookup();
   const query = $("#lookup").value.trim();
   $("#lookup-results").replaceChildren();
@@ -46,26 +45,60 @@ function scheduleLookup(immediate = false) {
     return;
   }
   $("#lookup-status").textContent = "Looking for your book…";
-  // Debounce typing and keep requests within the catalogue's public rate limit.
-  const delay = Math.max(
-    immediate ? 0 : 600,
-    1100 - (Date.now() - lastSearchStarted),
-  );
-  searchTimer = setTimeout(lookup, delay);
+  // Every input schedules the newest query; the catalogue queues API calls safely.
+  searchTimer = setTimeout(lookup, 0);
 }
 function resultJacket(book) {
-  const jacket = node("span", "result-jacket", "✦");
-  paintBook(jacket, decorateBook(book, entryShelf));
   const url = coverURL(book, "M");
+  const jacket = node(
+    url ? "button" : "span",
+    "result-jacket",
+    book.title.slice(0, 1),
+  );
+  paintBook(jacket, decorateBook(book, entryShelf));
   if (url) {
+    jacket.type = "button";
+    jacket.setAttribute("aria-label", `View cover of ${book.title}`);
+    jacket.title = "View full cover";
+    jacket.addEventListener("click", () => viewCover(book));
     const image = node("img");
     image.src = url;
-    image.alt = "";
+    image.alt = `${book.title} cover`;
     image.loading = "lazy";
-    image.addEventListener("error", () => image.remove(), { once: true });
+    image.addEventListener(
+      "error",
+      () => {
+        image.remove();
+        jacket.disabled = true;
+        jacket.title = "Cover unavailable";
+        jacket.setAttribute(
+          "aria-label",
+          `Cover unavailable for ${book.title}`,
+        );
+      },
+      { once: true },
+    );
     jacket.append(image);
   }
   return jacket;
+}
+function viewCover(book) {
+  $("#cover-title").textContent = book.title;
+  $("#cover-author").textContent = book.author;
+  const image = node("img");
+  image.src = coverURL(book);
+  image.alt = `${book.title} front cover`;
+  image.addEventListener(
+    "error",
+    () => {
+      $("#cover-image").replaceChildren(
+        node("p", "", "This cover is currently unavailable."),
+      );
+    },
+    { once: true },
+  );
+  $("#cover-image").replaceChildren(image);
+  showDialog($("#cover-dialog"));
 }
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -562,7 +595,6 @@ async function lookup() {
   clearTimeout(searchTimer);
   const query = $("#lookup").value.trim();
   if (query.length < 2) return;
-  lastSearchStarted = Date.now();
   searchController?.abort();
   const controller = new AbortController();
   searchController = controller;
@@ -575,7 +607,9 @@ async function lookup() {
     const books = await searchCatalogue(query, { signal: controller.signal });
     if (generation !== searchGeneration) return;
     $("#lookup-status").textContent = books.length
-      ? "Choose the right book or edition."
+      ? books.some((book) => book.relatedMatch)
+        ? "Related matches — check the title and author."
+        : "Choose the right book or edition."
       : "No books found. Try another search or enter it manually.";
     $("#manual-entry").textContent = books.length
       ? "None of these? Enter the book manually ↗"
@@ -592,7 +626,11 @@ async function lookup() {
         const exists = state.books.some(
           (item) => item.status === entryShelf && sameBook(item, book),
         );
-        const pick = node("button", "", exists ? "On the shelf" : "Pick →");
+        const pick = node(
+          "button",
+          "pick-book",
+          exists ? "On the shelf" : "Pick →",
+        );
         pick.type = "button";
         pick.disabled = exists;
         pick.setAttribute(
@@ -624,7 +662,7 @@ async function lookup() {
 }
 $("#lookup-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  scheduleLookup(true);
+  scheduleLookup();
 });
 $("#lookup").addEventListener("input", (event) => {
   if (event.isComposing) {
@@ -645,7 +683,7 @@ $("#manual-entry").addEventListener("click", () => {
 });
 $("#back-to-search").addEventListener("click", () => {
   showPanel("#lookup-panel");
-  scheduleLookup(true);
+  scheduleLookup();
   $("#lookup").focus();
 });
 $("#manual-form").addEventListener("submit", (event) => {
