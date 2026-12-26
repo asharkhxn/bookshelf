@@ -16,11 +16,9 @@ const state = {
   genre: "All",
   detailId: null,
   editable: false,
-  revisions: {},
   loading: true,
   failed: false,
 };
-const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const tooltip = $("#book-tooltip");
 let toastTimer, detailOrigin, selectedBook, searchController, editingBook;
@@ -208,11 +206,11 @@ function emptyShelf(status, filtered) {
     title = "No books match just yet.";
     description = "Try another title, author, or genre.";
   } else if (status === "read") {
-    title = "A new chapter starts here.";
-    description = "The first book is still to come.";
+    title = "No books added yet";
+    description = "";
   } else {
-    title = "Know a book I’d love?";
-    description = "Leave a recommendation for the next chapter.";
+    title = "No recommendations yet";
+    description = "";
   }
   empty.append(node("p", "", title));
   if (description) empty.append(node("p", "empty-detail", description));
@@ -265,13 +263,12 @@ async function refreshLibrary() {
   $("#library-error").hidden = true;
   render();
   try {
-    const result = await loadLibrary({ local: isLocal });
+    const result = await loadLibrary();
     state.books = [
       ...result.read.map((book) => decorateBook(book, "read")),
       ...result.recommended.map((book) => decorateBook(book, "recommended")),
     ];
     state.editable = result.editable;
-    state.revisions = result.revisions || {};
   } catch (error) {
     state.failed = true;
     $("#library-error-text").textContent = error.message;
@@ -570,7 +567,7 @@ function openEntry(shelf = "recommended") {
     ? "Save to shelf"
     : "Continue on GitHub ↗";
   $("#entry-destination").textContent = state.editable
-    ? "Saved to your project files. Commit and push to publish."
+    ? "Saved to your library."
     : "Your recommendation opens a GitHub issue for review. A GitHub account is required; your name and note will be public.";
   showPanel("#lookup-panel");
   showDialog($("#recommend-dialog"));
@@ -715,12 +712,11 @@ $("#recommend-dialog").addEventListener("close", () => {
   if (!$("#recommend-dialog").open) cancelLookup();
 });
 async function persist(operation, shelf, book) {
-  const result = await saveBook(operation, shelf, book, state.revisions[shelf]);
+  const result = await saveBook(operation, shelf, book);
   state.books = [
     ...state.books.filter((item) => item.status !== shelf),
     ...result.books.map((item) => decorateBook(item, shelf)),
   ];
-  state.revisions[shelf] = result.revision;
   render();
 }
 $("#entry-form").addEventListener("submit", async (event) => {
@@ -759,7 +755,7 @@ $("#entry-form").addEventListener("submit", async (event) => {
       block: "center",
       inline: "center",
     });
-    toast("Book saved to your project files. Commit and push to publish.");
+    toast("Book saved to your library.");
   } catch (error) {
     errorAt("#entry-error", error.message);
   } finally {
@@ -828,7 +824,7 @@ $("#edit-form").addEventListener("submit", async (event) => {
     errorAt("#edit-error", "");
     await persist("upsert", editingBook.status, book);
     closeDialog($("#edit-dialog"));
-    toast("Book updated. Commit and push to publish.");
+    toast("Book updated.");
   } catch (error) {
     errorAt("#edit-error", error.message);
   } finally {
@@ -840,7 +836,7 @@ $("#delete-book").addEventListener("click", async () => {
     !editingBook ||
     !state.editable ||
     !confirm(
-      `Remove “${editingBook.title}” from the shelf? This saves the removal to your project files.`,
+      `Remove “${editingBook.title}” from the shelf?`,
     )
   )
     return;
@@ -848,7 +844,7 @@ $("#delete-book").addEventListener("click", async () => {
     $("#save-edit").disabled = $("#delete-book").disabled = true;
     await persist("delete", editingBook.status, editingBook);
     closeDialog($("#edit-dialog"));
-    toast("Book removed. Commit and push to publish.");
+    toast("Book removed.");
   } catch (error) {
     errorAt("#edit-error", error.message);
   } finally {

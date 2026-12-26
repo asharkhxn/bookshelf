@@ -1,111 +1,63 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { request } from "node:http";
+import { fileURLToPath } from "node:url";
 import { createAppServer } from "../scripts/serve.mjs";
-const book = {
-  id: "book-1",
-  title: "A real book",
-  author: "A reader",
-  genre: "Fiction",
-};
-async function fixture(t, editable = true) {
-  const root = await mkdtemp(join(tmpdir(), "bookshelf-test-"));
-  await mkdir(join(root, "data"));
-  for (const file of ["library", "recommendations"])
-    await writeFile(join(root, "data", `${file}.json`), "[]\n");
-  const server = createAppServer({ root, editable });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+async function fixture(t) {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const server = createAppServer({ root });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-    await rm(root, { recursive: true, force: true });
   });
-  return {
-    root,
-    base,
-    get: async () => fetch(base + "/api/library").then((r) => r.json()),
-    post: async (body) =>
-      fetch(base + "/api/library", {
-        method: "POST",
-        headers: { Origin: base, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-  };
+  return { base };
 }
-test("persists additions, detects stale writes and duplicates, edits and removes without touching the other shelf", async (t) => {
-  const f = await fixture(t);
-  let data = await f.get();
-  let r = await f.post({
-    operation: "upsert",
-    shelf: "read",
-    book,
-    revision: data.revisions.read,
+
+test("serves an empty read-only library without local collection files", async (t) => {
+  const { base } = await fixture(t);
+  const response = await fetch(base + "/api/library");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    read: [],
+    recommended: [],
+    editable: false,
   });
-  assert.equal(r.status, 200);
-  const added = await r.json();
-  assert.equal(
-    JSON.parse(await readFile(join(f.root, "data/library.json"), "utf8"))[0]
-      .title,
-    book.title,
-  );
-  r = await f.post({
-    operation: "upsert",
-    shelf: "read",
-    book: { ...book, title: "Overwritten" },
-    revision: data.revisions.read,
-  });
-  assert.equal(r.status, 409);
-  r = await f.post({
-    operation: "upsert",
-    shelf: "read",
-    book: { ...book, id: "duplicate" },
-    revision: added.revision,
-  });
-  assert.equal(r.status, 409);
-  r = await f.post({
-    operation: "upsert",
-    shelf: "read",
-    book: { ...book, notes: "My published notes" },
-    revision: added.revision,
-  });
-  assert.equal(r.status, 200);
-  const edited = await r.json();
-  assert.equal(edited.books[0].notes, "My published notes");
-  r = await f.post({
-    operation: "delete",
-    shelf: "read",
-    book,
-    revision: edited.revision,
-  });
-  assert.equal(r.status, 200);
-  data = await f.get();
-  assert.deepEqual(data.read, []);
-  assert.deepEqual(data.recommended, []);
+  const unsupported = await fetch(base + "/api/library", { method: "PATCH" });
+  assert.equal(unsupported.status, 405);
+  assert.equal(unsupported.headers.get("allow"), "GET, POST");
 });
-test("rejects cross-origin writes, non-JSON requests, unexpected hosts and private file paths", async (t) => {
-  const f = await fixture(t);
-  let r = await fetch(f.base + "/api/library", {
-    method: "POST",
-    headers: {
-      Origin: "https://malicious.example",
-      "Content-Type": "application/json",
-    },
-    body: "{}",
-  });
-  assert.equal(r.status, 403);
-  r = await fetch(f.base + "/api/library", {
-    method: "POST",
-    headers: { Origin: f.base, "Content-Type": "text/plain" },
-    body: "{}",
-  });
-  assert.equal(r.status, 403);
+
+test("rejects writes clearly when storage is not configured and preserves origin checks", async (t) => {
+  const { base } = await fixture(t);
+  for (const [origin, contentType, status] of [
+    [base, "application/json", 503],
+    ["https://malicious.example", "application/json", 403],
+    [base, "text/plain", 403],
+  ]) {
+    const response = await fetch(base + "/api/library", {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": contentType },
+      body: "{}",
+    });
+    assert.equal(response.status, status);
+    if (status === 503)
+      assert.deepEqual(await response.json(), {
+        error: "Book storage is not configured yet.",
+      });
+  }
+});
+
+test("rejects unexpected hosts and private file paths", async (t) => {
+  const { base } = await fixture(t);
   const hostStatus = await new Promise((resolve, reject) => {
     const requestWithHost = request(
-      f.base + "/api/library",
+      base + "/api/library",
       { headers: { Host: "attacker.example" } },
       (res) => {
         res.resume();
@@ -120,45 +72,27 @@ test("rejects cross-origin writes, non-JSON requests, unexpected hosts and priva
     "/.git/config",
     "/package.json",
     "/src/../../package.json",
-    "/data/secrets.json",
+    "/.env",
   ])
-    assert.equal((await fetch(f.base + path)).status, 404);
+    assert.equal((await fetch(base + path)).status, 404);
 });
-test("read-only preview rejects mutations and bad data cannot silently reset a shelf", async (t) => {
-  const f = await fixture(t, false);
-  const data = await f.get();
-  assert.equal(data.editable, false);
-  const r = await f.post({
-    operation: "upsert",
-    shelf: "read",
-    book,
-    revision: data.revisions.read,
-  });
-  assert.equal(r.status, 403);
-  await writeFile(join(f.root, "data/library.json"), "not json");
-  assert.equal((await fetch(f.base + "/api/library")).status, 500);
-  assert.equal(
-    await readFile(join(f.root, "data/library.json"), "utf8"),
-    "not json",
-  );
-});
-test("queues competing saves so only one stale revision can win", async (t) => {
-  const f = await fixture(t);
-  const data = await f.get();
-  const results = await Promise.all([
-    f.post({
-      operation: "upsert",
-      shelf: "read",
-      book,
-      revision: data.revisions.read,
-    }),
-    f.post({
-      operation: "upsert",
-      shelf: "read",
-      book: { ...book, id: "book-2", title: "Another book" },
-      revision: data.revisions.read,
-    }),
-  ]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-  assert.equal((await f.get()).read.length, 1);
+
+test("serves the page and browser assets without storage and handles missing assets", async (t) => {
+  const { base } = await fixture(t);
+  for (const path of [
+    "/",
+    "/src/app.js",
+    "/src/library.js",
+    "/src/styles.css",
+    "/src/favicon.svg",
+  ]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+  }
+  const head = await fetch(base + "/", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+  assert.equal((await fetch(base + "/src/missing.js")).status, 404);
 });
