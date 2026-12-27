@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { buildSite } from "../scripts/build.mjs";
-import { publicAssets } from "../server/public-assets.mjs";
+import { publicAssets, versionedAsset } from "../server/public-assets.mjs";
 import { findCredentialTypes, assertNoCredentials } from "../server/secrets.mjs";
 import { contentSecurityPolicy, renderPage } from "../server/policy.mjs";
 import { requestDatabase } from "../src/database.js";
@@ -50,14 +50,42 @@ test("build publishes only approved assets and public configuration", async t =>
   await writeFile(join(root, "src/private.js"), secret);
   await buildSite({ root, config });
   assert.deepEqual((await readdir(join(root, "dist"))).sort(), ["index.html", "src"]);
+  const html = await readFile(join(root, "dist/index.html"), "utf8");
+  const version = html.match(/src\/bootstrap\.([a-f0-9]{12})\.js/)[1];
   assert.deepEqual((await readdir(join(root, "dist/src"))).sort(), publicAssets
-    .filter(path => path.startsWith("src/")).map(path => path.slice(4)).sort());
+    .filter(path => path.startsWith("src/"))
+    .flatMap(path => [path.slice(4), versionedAsset(path, version).slice(4)]).sort());
   const published = await readFile(join(root, "dist/src/config.js"), "utf8");
   assert.equal(published.includes(secret), false);
   assert.match(published, /"localEditor":false/);
-  const html = await readFile(join(root, "dist/index.html"), "utf8");
   assert.match(html, /connect-src 'self' https:\/\/openlibrary\.org https:\/\/example\.supabase\.co;/);
   assert.equal(html.includes("*.supabase.co"), false);
+});
+
+test("configuration changes invalidate the complete cached module graph", async t => {
+  const root = await fixture(t);
+  await writeFile(join(root, "src/bootstrap.js"), 'await import("./app.js");');
+  await writeFile(join(root, "src/app.js"), 'import { configuration } from "./config.js";');
+  await buildSite({ root, config });
+  const html = await readFile(join(root, "dist/index.html"), "utf8");
+  const version = html.match(/src\/bootstrap\.([a-f0-9]{12})\.js/)[1];
+  const bootstrap = await readFile(join(root, `dist/src/bootstrap.${version}.js`), "utf8");
+  const app = await readFile(join(root, `dist/src/app.${version}.js`), "utf8");
+  assert.ok(bootstrap.includes(`./app.${version}.js`));
+  assert.ok(app.includes(`./config.${version}.js`));
+  await buildSite({ root, config: { ...config, supabasePublishableKey: "sb_publishable_rotated_test" } });
+  const next = await readFile(join(root, "dist/index.html"), "utf8");
+  const nextVersion = next.match(/src\/bootstrap\.([a-f0-9]{12})\.js/)[1];
+  assert.notEqual(nextVersion, version);
+  const published = await readFile(join(root, `dist/src/config.${nextVersion}.js`), "utf8");
+  assert.ok(published.includes("sb_publishable_rotated_test"));
+  assert.equal(published.includes(secret), false);
+});
+
+test("deployment refuses to publish an empty Supabase configuration", async t => {
+  const root = await fixture(t);
+  await assert.rejects(buildSite({ root, config: {}, requireConfiguration: true }), /GitHub Actions repository variables or secrets/);
+  await assert.rejects(stat(join(root, "dist")), { code: "ENOENT" });
 });
 
 test("build rejects leaked credentials before publishing any files", async t => {

@@ -14,3 +14,11 @@ export const publicAssets = Object.freeze([
   "src/styles.css",
   "src/favicon.svg",
 ]);
+
+export function versionedAsset(path, version) {
+  return path.replace(/\.(js|css|svg)$/, `.${version}.$1`);
+}
+
+export function originalAsset(path) {
+  return path.replace(/\.[a-f0-9]{12}(?=\.(?:js|css|svg)$)/, "");
+}

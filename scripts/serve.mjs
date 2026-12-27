@@ -6,7 +6,7 @@ import { loadLibrary } from "../src/library.js";
 import { DatabaseError } from "../src/database.js";
 import { loadProjectEnvironment, readConfiguration, publicConfiguration, configurationModule } from "../server/config.mjs";
 import { manageLibrary } from "../server/library.mjs";
-import { publicAssets } from "../server/public-assets.mjs";
+import { publicAssets, originalAsset } from "../server/public-assets.mjs";
 import { assertNoCredentials } from "../server/secrets.mjs";
 import { contentSecurityPolicy, renderPage } from "../server/policy.mjs";
 const mime = {
@@ -83,7 +83,8 @@ export function createAppServer({
         return;
       }
       const pathname = decodeURIComponent(url.pathname);
-      if (pathname === "/src/config.js") {
+      const publicPath = originalAsset(pathname);
+      if (publicPath === "/src/config.js") {
         const body = configurationModule(config, editable);
         assertNoCredentials(body, "src/config.js", [config.supabaseSecretKey]);
         res.writeHead(200, {
@@ -94,7 +95,7 @@ export function createAppServer({
         res.end(req.method === "HEAD" ? undefined : body);
         return;
       }
-      const allowed = pathname === "/" || publicAssets.includes(pathname.slice(1));
+      const allowed = pathname === "/" || publicAssets.includes(publicPath.slice(1));
       if (!allowed) {
         res.writeHead(404);
         res.end("Not found");
