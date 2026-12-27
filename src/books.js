@@ -68,6 +68,9 @@ export function validateBook(value, shelf) {
   const rating = Number(value.rating || 0);
   if (!Number.isInteger(rating) || rating < 0 || rating > 5)
     throw Error("Rating must be between 0 and 5.");
+  const readingStatus = shelf === "read" ? value.readingStatus || "read" : null;
+  if (readingStatus && !["want_to_read", "reading", "read"].includes(readingStatus))
+    throw Error("Choose a listed reading status.");
   return {
     id,
     title: text(value.title, "Title", 200, true),
@@ -80,6 +83,7 @@ export function validateBook(value, shelf) {
       : "",
     notes: text(value.notes, "Notes", 3000),
     rating,
+    readingStatus,
     recommendedBy:
       shelf === "recommended"
         ? text(value.recommendedBy, "Recommender name", 60, true)
@@ -108,7 +112,7 @@ export function validateCollection(value, shelf) {
   for (let i = 0; i < books.length; i++) {
     if (
       ids.has(books[i].id) ||
-      books.slice(0, i).some((book) => sameBook(book, books[i]))
+      (shelf === "read" && books.slice(0, i).some((book) => sameBook(book, books[i])))
     )
       throw Error(`Duplicate book: ${books[i].title}`);
     ids.add(books[i].id);

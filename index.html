@@ -8,10 +8,10 @@
       name="description"
       content="Ashar’s personal library. Books I’ve finished, thoughts worth keeping, and recommendations from fellow readers."
     />
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://covers.openlibrary.org data:; connect-src 'self' https://openlibrary.org; object-src 'none'; base-uri 'self'; form-action 'self' https://github.com"
+      content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; style-src-elem 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://covers.openlibrary.org data:; connect-src 'self' https://openlibrary.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
     />
     <title>Ashar’s Bookshelf</title>
     <link rel="icon" type="image/svg+xml" href="./src/favicon.svg" />
@@ -22,7 +22,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./src/styles.css" />
-    <script type="module" src="./src/app.js"></script>
+    <script type="module" src="./src/bootstrap.js"></script>
   </head>
   <body>
     <main class="paper">
@@ -38,6 +38,9 @@
           <button class="pill primary-action" id="recommend-book">
             Recommend a book
           </button>
+          <button class="pill primary-action" id="add-book" hidden>
+            Add a book ＋
+          </button>
           <div class="filters">
             <label class="sr-only" for="shelf-search">Search the library</label>
             <div class="search-wrap">
@@ -46,6 +49,7 @@
                 id="shelf-search"
                 placeholder="What are you looking for?"
                 autocomplete="off"
+                maxlength="200"
               /><button id="clear-search" aria-label="Clear search" hidden>
                 ×
               </button>
@@ -56,6 +60,7 @@
               role="group"
               aria-label="Filter by genre"
             ></div>
+            <p id="search-feedback" class="lookup-caption" role="status" hidden></p>
           </div>
           <div id="library-error" class="status-banner" role="alert" hidden>
             <p id="library-error-text"></p>
@@ -78,6 +83,7 @@
               Drag to explore <span aria-hidden="true">·</span> Click a spine to
               open
             </p>
+            <button class="text-button" id="read-more" hidden>Load more ↓</button>
           </div>
         </div>
       </section>
@@ -98,7 +104,9 @@
             <div class="book-track" id="recommended-track"></div>
           </div>
           <div class="shelf-line" aria-hidden="true"></div>
-          <div class="shelf-floor"></div>
+          <div class="shelf-floor">
+            <button class="text-button" id="recommended-more" hidden>Load more ↓</button>
+          </div>
         </div>
       </section>
       <footer>
@@ -178,8 +186,6 @@
       </form>
       <form id="entry-form" class="recommend-form" hidden>
         <div id="recommend-selection" class="recommend-selection"></div>
-        <label for="entry-genre">Genre</label
-        ><select id="entry-genre"></select>
         <div id="recommendation-fields">
           <label for="recommender-name">Your name</label
           ><input
@@ -198,6 +204,16 @@
           ></textarea>
         </div>
         <div id="reading-fields" hidden>
+          <label for="entry-reading-status">Reading status</label>
+          <select id="entry-reading-status">
+            <option value="reading">Currently reading</option>
+            <option value="want_to_read">Want to read</option>
+            <option value="read">Finished reading</option>
+          </select>
+          <details id="entry-extra-details">
+            <summary class="text-button">Add details (optional)</summary>
+            <label for="entry-genre">Genre</label>
+            <select id="entry-genre"></select>
           <label for="entry-rating">Your rating</label
           ><select id="entry-rating">
             <option value="0">Not rated</option>
@@ -210,13 +226,14 @@
             >Your thoughts
             <span>(optional, published with the book)</span></label
           ><textarea id="entry-notes" maxlength="3000" rows="3"></textarea>
+          </details>
         </div>
         <p id="entry-destination" class="lookup-caption"></p>
         <div class="recommend-actions">
           <button class="text-button" id="choose-another" type="button">
             ← Another book</button
           ><button class="pill" id="save-entry" type="submit">
-            Continue on GitHub ↗
+            Recommend book
           </button>
         </div>
       </form>
@@ -237,16 +254,16 @@
       <p class="eyebrow">Your personal archive</p>
       <h2 id="manage-title">Make it yours.</h2>
       <p class="dialog-description">
-        Book storage is not configured yet.
+        Add books and update your reading progress, ratings and thoughts.
       </p>
       <div class="manage-actions">
-        <button class="pill" id="add-finished">Add a finished book ＋</button
+        <button class="pill" id="add-finished">Add a book ＋</button
         ><button class="pill" id="add-recommended">
           Add a recommendation ＋
         </button>
       </div>
       <p class="lookup-caption">
-        Library management will be available when book storage is connected.
+        Library management is available on your local development server.
       </p>
     </dialog>
     <dialog
@@ -271,6 +288,12 @@
           >Genre</label
         ><select id="edit-genre"></select>
         <div id="edit-reading">
+          <label for="edit-reading-status">Reading status</label>
+          <select id="edit-reading-status">
+            <option value="reading">Currently reading</option>
+            <option value="want_to_read">Want to read</option>
+            <option value="read">Finished reading</option>
+          </select>
           <label for="edit-rating">Rating</label
           ><select id="edit-rating">
             <option value="0">Not rated</option>

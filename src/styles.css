@@ -1243,9 +1243,50 @@ button:disabled {
 }
 .cover-image {
   display: flex;
+  flex-direction: column;
+  gap: 16px;
   align-items: center;
   justify-content: center;
   min-height: 160px;
+}
+.designed-cover {
+  width: min(240px, 70vw);
+  min-height: 330px;
+  margin: auto;
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+  color: var(--book-ink);
+  background: var(--book-color);
+  border: 8px double currentColor;
+  box-shadow: 4px 6px 15px #0002;
+  text-align: center;
+}
+.designed-cover strong {
+  font: 30px/1.15 var(--serif);
+  overflow-wrap: anywhere;
+}
+.designed-cover small {
+  font: 12px/1.5 var(--sans);
+}
+.mini-cover {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 9px 5px;
+  border: 3px double currentColor;
+  overflow: hidden;
+  text-align: center;
+}
+.mini-cover strong {
+  font: 9px/1.15 var(--serif);
+  overflow-wrap: anywhere;
+}
+.mini-cover small {
+  font: 6px/1.2 var(--sans);
 }
 .cover-image img {
   display: block;

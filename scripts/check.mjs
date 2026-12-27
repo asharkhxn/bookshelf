@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-for (const directory of ["src", "scripts", "tests"]) {
+for (const directory of ["src", "server", "scripts", "tests"]) {
   for (const name of await readdir(
     new URL(`../${directory}/`, import.meta.url),
   )) {

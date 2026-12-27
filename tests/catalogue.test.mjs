@@ -5,7 +5,11 @@ const searchCatalogue = (query, options = {}) =>
   queryCatalogue(query, { requestIntervalMs: 0, ...options });
 test("searches real metadata, limits fields, and normalizes results", async () => {
   const books = await searchCatalogue("9780735211292", {
-    fetcher: async (url) => {
+    fetcher: async function (url, options) {
+      assert.equal(this, undefined, "native browser fetch must not receive the queue job as its receiver");
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.referrerPolicy, "no-referrer");
       assert.equal(url.origin, "https://openlibrary.org");
       assert.equal(url.searchParams.get("q"), "isbn:9780735211292");
       assert.equal(url.searchParams.get("limit"), "8");
@@ -156,10 +160,10 @@ test("returns clearly marked related matches when a mistyped final keyword hides
       };
     },
   });
-  assert.deepEqual(queries, [
-    "the alchemist paulo coleha*",
-    "the alchemist paulo",
-  ]);
+  assert.equal(queries.length, 3);
+  assert.equal(queries[0], "the alchemist paulo coleha*");
+  assert.equal(queries[2], "the alchemist paulo");
+  assert.match(queries[1], / OR /);
   assert.equal(books[0].title, "The Alchemist");
   assert.equal(books[0].relatedMatch, true);
 });
@@ -179,4 +183,34 @@ test("keeps graphic novels distinguishable when their edition has the same title
     }),
   });
   assert.equal(books[0].title, "The Alchemist Graphic Novel");
+});
+
+test("corrects transposed and doubled letters and ranks originals above companion books", async () => {
+  const queries = [];
+  const books = await searchCatalogue("atmoic habbits", { fetcher: async url => {
+    const query = url.searchParams.get("q"); queries.push(query);
+    if (queries.length === 1) return new Response(JSON.stringify({ docs: [] }));
+    assert.match(query, /\batomic\b/);
+    assert.match(query, /\bhabits\b/);
+    return new Response(JSON.stringify({ docs: [
+      { title: "Atomic Habits Workbook", author_name: ["An author"] },
+      { title: "Atomic Habits", author_name: ["James Clear"] },
+      { title: "Unrelated title", author_name: ["Another author"] },
+    ] }));
+  } });
+  assert.equal(queries.length, 2);
+  assert.equal(books[0].title, "Atomic Habits");
+  assert.equal(books[0].spellingMatch, true);
+  assert.equal(books.some(book => book.title === "Unrelated title"), false);
+});
+
+test("an optional correction outage still allows a useful broader match", async () => {
+  let requests = 0;
+  const books = await searchCatalogue("sherlock holmse", { fetcher: async () => {
+    requests++;
+    if (requests === 2) return new Response("unavailable", { status: 503 });
+    return new Response(JSON.stringify({ docs: requests === 1 ? [] : [{ title: "Sherlock Holmes", author_name: ["Arthur Conan Doyle"] }] }));
+  } });
+  assert.equal(books[0].title, "Sherlock Holmes");
+  assert.equal(books[0].relatedMatch, true);
 });

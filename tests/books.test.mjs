@@ -8,7 +8,6 @@ import {
   validISBN,
   decorateBook,
 } from "../src/books.js";
-import { recommendationURL } from "../src/library.js";
 const book = {
   id: "book-1",
   title: "A book",
@@ -76,24 +75,15 @@ test("missing covers have a clean fallback; rendering style is stable", () => {
   assert.equal(a.color, b.color);
   assert.ok(a.width >= 28 && a.height >= 205);
 });
-test("recommendations open the intended repository and preserve user text as query data", () => {
-  const url = new URL(
-    recommendationURL({
-      ...book,
-      title: "Book & another? #1",
-      recommendedBy: "Alex",
-      note: "A note\nwith a second line.",
-    }),
-  );
-  assert.equal(url.origin, "https://github.com");
-  assert.equal(url.pathname, "/asharkhxn/bookshelf/issues/new");
-  assert.equal(
-    url.searchParams.get("title"),
-    "Book recommendation: Book & another? #1",
-  );
-  assert.ok(
-    url.searchParams.get("body").includes("A note\nwith a second line."),
-  );
+test("supports all reading statuses and multiple recommendations of the same book", () => {
+  for (const readingStatus of ["read", "reading", "want_to_read"])
+    assert.equal(validateBook({ ...book, readingStatus }, "read").readingStatus, readingStatus);
+  assert.throws(() => validateBook({ ...book, readingStatus: "invalid" }, "read"), /reading status/);
+  const recommendations = validateCollection([
+    { ...book, id: "recommendation-1", recommendedBy: "Alex" },
+    { ...book, id: "recommendation-2", recommendedBy: "Sam" },
+  ], "recommended");
+  assert.equal(recommendations.length, 2);
 });
 
 test("rejects shared IDs across shelves and preserves an empty starting library", () => {

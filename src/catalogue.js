@@ -1,68 +1,23 @@
 import { validISBN, guessGenre } from "./books.js";
+import { requestOpenLibrary } from "./open-library.js";
+import { spellingQuery, matchScore } from "./search.js";
 const cache = new Map();
-let requestQueue = Promise.resolve();
-let lastRequestStarted = 0;
-
-function pause(milliseconds, signal) {
-  signal?.throwIfAborted();
-  if (milliseconds <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const finish = () => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    };
-    const timer = setTimeout(finish, milliseconds);
-    const abort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      reject(signal.reason);
-    };
-    signal?.addEventListener("abort", abort, { once: true });
-  });
+function catalogueScore(book, term) {
+  const formats = /\b(summary|workbook|journal|parody|parodia|study guide|graphic novel)\b/i;
+  const penalty = formats.test(book.title) && !formats.test(term) ? 0.35 : 0;
+  return matchScore(book, term) - penalty;
 }
-
-// Process only the latest uncancelled input, at the public API's request rate.
-function requestCatalogue(query, { signal, fetcher, requestIntervalMs }) {
-  const request = requestQueue.then(async () => {
-    signal?.throwIfAborted();
-    await pause(
-      Math.max(0, requestIntervalMs - (Date.now() - lastRequestStarted)),
-      signal,
-    );
-    signal?.throwIfAborted();
-    const url = new URL("https://openlibrary.org/search.json");
-    url.search = new URLSearchParams({
-      q: query,
-      lang: "en",
-      limit: "8",
-      fields:
-        "key,title,author_name,cover_i,isbn,subject,editions,editions.title,editions.language,editions.isbn,editions.cover_i",
-    });
-    lastRequestStarted = Date.now();
-    const response = await fetcher(url, {
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
-        : AbortSignal.timeout(12000),
-    });
-    if (!response.ok)
-      throw Error(
-        response.status === 429
-          ? "Book search is busy. Wait a moment and try again."
-          : "Book search is unavailable. Try again or enter the book manually.",
-      );
-    const result = await response.json();
-    signal?.throwIfAborted();
-    if (!Array.isArray(result.docs))
-      throw Error(
-        "Book search returned an invalid response. Try manual entry.",
-      );
-    return result.docs;
+async function requestCatalogue(query, options) {
+  const result = await requestOpenLibrary("/search.json", {
+    ...options,
+    params: {
+      q: query, lang: "en", limit: "8",
+      fields: "key,title,author_name,cover_i,isbn,subject,editions,editions.key,editions.title,editions.language,editions.isbn,editions.cover_i",
+    },
   });
-  requestQueue = request.then(
-    () => {},
-    () => {},
-  );
-  return request;
+  if (!Array.isArray(result?.docs) || result.error)
+    throw Error("Book search returned an invalid response. Try manual entry.");
+  return result.docs;
 }
 
 function strings(value) {
@@ -116,7 +71,7 @@ export async function searchCatalogue(
   { signal, fetcher = fetch, requestIntervalMs = 1100 } = {},
 ) {
   signal?.throwIfAborted();
-  const term = query.trim();
+  const term = query.trim().slice(0, 200);
   if (term.length < 2) throw Error("Enter at least two characters.");
   const cacheKey = term.toLowerCase().replace(/\s+/g, " ");
   const cached = cache.get(cacheKey);
@@ -132,7 +87,23 @@ export async function searchCatalogue(
     .join(" ");
   const options = { signal, fetcher, requestIntervalMs };
   let docs = await requestCatalogue(isbn ? `isbn:${isbn}` : keywords, options);
-  let relatedMatch = false;
+  let relatedMatch = false, spellingMatch = false, correctionError;
+  const bestScore = Math.max(0, ...docs.filter(book => book && typeof book.title === "string")
+    .map(book => catalogueScore(normalizeResult(book, ""), term)));
+  if (bestScore < 0.8 && !isbn && /\p{L}/u.test(term)) {
+    const alternative = spellingQuery(term);
+    if (alternative && alternative !== keywords) {
+      try {
+        const corrected = (await requestCatalogue(alternative, options))
+          .filter(book => book && typeof book.title === "string" &&
+            matchScore(normalizeResult(book, ""), term) > 0);
+        if (corrected.length) { docs = corrected; spellingMatch = true; }
+      } catch (error) {
+        if (signal?.aborted || error.status === 429) throw error;
+        correctionError = error;
+      }
+    }
+  }
   const broader = tokens.slice(0, -1);
   if (
     !docs.length &&
@@ -148,11 +119,14 @@ export async function searchCatalogue(
     docs = await requestCatalogue(broader.join(" "), options);
     relatedMatch = docs.length > 0;
   }
+  if (!docs.length && correctionError) throw correctionError;
   const books = docs
     .filter(
       (book) => book && typeof book.title === "string" && book.title.trim(),
     )
-    .map((book) => ({ ...normalizeResult(book, isbn), relatedMatch }));
+    .map((book) => ({ ...normalizeResult(book, isbn), relatedMatch, spellingMatch }))
+    .filter(book => !spellingMatch || matchScore(book, term) > 0)
+    .sort((a, b) => catalogueScore(b, term) - catalogueScore(a, term));
   if (cache.size >= 40) cache.delete(cache.keys().next().value);
   cache.set(cacheKey, { time: Date.now(), books });
   return books;

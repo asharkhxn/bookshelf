@@ -1,14 +1,13 @@
 import {
   genres,
-  filterBooks,
   decorateBook,
   validateBook,
   sameBook,
-  coverURL,
   validISBN,
 } from "./books.js";
 import { searchCatalogue } from "./catalogue.js";
-import { loadLibrary, saveBook, recommendationURL } from "./library.js";
+import { attachCover } from "./covers.js";
+import { loadLibrary, loadPage, saveBook } from "./library.js";
 const $ = (selector) => document.querySelector(selector);
 const state = {
   books: [],
@@ -18,6 +17,10 @@ const state = {
   editable: false,
   loading: true,
   failed: false,
+  counts: { read: 0, recommended: 0 },
+  cursors: { read: null, recommended: null },
+  paging: { read: false, recommended: false },
+  approximate: { read: false, recommended: false },
 };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const tooltip = $("#book-tooltip");
@@ -25,6 +28,12 @@ let toastTimer, detailOrigin, selectedBook, searchController, editingBook;
 let entryShelf = "recommended";
 let searchGeneration = 0;
 let searchTimer;
+let libraryController, libraryGeneration = 0, filterTimer;
+const readingLabels = {
+  want_to_read: "Want to read",
+  reading: "Currently reading",
+  read: "Finished reading",
+};
 function cancelLookup() {
   clearTimeout(searchTimer);
   searchController?.abort();
@@ -44,38 +53,35 @@ function scheduleLookup() {
   }
   $("#lookup-status").textContent = "Looking for your book…";
   // Every input schedules the newest query; the catalogue queues API calls safely.
-  searchTimer = setTimeout(lookup, 0);
+  searchTimer = setTimeout(lookup, 300);
 }
 function resultJacket(book) {
-  const url = coverURL(book, "M");
   const jacket = node(
-    url ? "button" : "span",
+    "button",
     "result-jacket",
-    book.title.slice(0, 1),
   );
+  const design = node("span", "mini-cover");
+  design.append(node("strong", "", book.title), node("small", "", book.author));
+  jacket.append(design);
   paintBook(jacket, decorateBook(book, entryShelf));
-  if (url) {
+  {
     jacket.type = "button";
     jacket.setAttribute("aria-label", `View cover of ${book.title}`);
     jacket.title = "View full cover";
     jacket.addEventListener("click", () => viewCover(book));
     const image = node("img");
-    image.src = url;
     image.alt = `${book.title} cover`;
     image.loading = "lazy";
-    image.addEventListener(
-      "error",
-      () => {
-        image.remove();
-        jacket.disabled = true;
-        jacket.title = "Cover unavailable";
+    attachCover(image, book, {
+      onResolved: coverId => { if (coverId) book.coverId = coverId; },
+      onUnavailable: () => {
+        jacket.title = "Catalogue cover unavailable";
         jacket.setAttribute(
           "aria-label",
           `Cover unavailable for ${book.title}`,
         );
       },
-      { once: true },
-    );
+    });
     jacket.append(image);
   }
   return jacket;
@@ -84,18 +90,17 @@ function viewCover(book) {
   $("#cover-title").textContent = book.title;
   $("#cover-author").textContent = book.author;
   const image = node("img");
-  image.src = coverURL(book);
   image.alt = `${book.title} front cover`;
-  image.addEventListener(
-    "error",
-    () => {
-      $("#cover-image").replaceChildren(
-        node("p", "", "This cover is currently unavailable."),
-      );
-    },
-    { once: true },
-  );
-  $("#cover-image").replaceChildren(image);
+  const fallback = node("div", "designed-cover");
+  paintBook(fallback, decorateBook(book, entryShelf));
+  fallback.append(node("span", "", "✦"), node("strong", "", book.title), node("small", "", book.author));
+  const caption = node("p", "lookup-caption", "Finding the best available cover…");
+  attachCover(image, book, {
+    size: "L",
+    onResolved: coverId => { if (coverId) book.coverId = coverId; fallback.hidden = true; caption.textContent = "Cover from Open Library."; },
+    onUnavailable: () => { caption.textContent = "No catalogue cover available. Showing a designed title and author cover."; },
+  });
+  $("#cover-image").replaceChildren(fallback, image, caption);
   showDialog($("#cover-dialog"));
 }
 function node(tag, className, text) {
@@ -109,11 +114,7 @@ function paintBook(element, book) {
   element.style.setProperty("--book-ink", book.ink);
 }
 function visibleBooks(status) {
-  return filterBooks(
-    state.books.filter((book) => book.status === status),
-    state.query,
-    state.genre,
-  );
+  return state.books.filter((book) => book.status === status);
 }
 function bookButton(book) {
   const slot = node("div", "book-slot");
@@ -136,12 +137,11 @@ function bookButton(book) {
   object.setAttribute("aria-hidden", "true");
   const spine = node("span", "spine");
   const texture = node("img", "spine-cover");
-  if (book.cover) texture.src = book.cover.replace("-L.jpg", "-M.jpg");
   texture.alt = "";
   texture.loading = "lazy";
   texture.draggable = false;
-  texture.addEventListener("error", () => texture.remove(), { once: true });
-  if (book.cover) spine.append(texture);
+  attachCover(texture, book, { visibilityTarget: slot });
+  spine.append(texture);
   const title = node("span", "spine-title");
   title.append(node("span", "", book.title));
   spine.append(title);
@@ -150,14 +150,11 @@ function bookButton(book) {
   const front = node("span", "book-front");
   front.append(node("strong", "", book.title), node("small", "", book.author));
   const frontCover = node("img", "front-cover");
-  if (book.cover) frontCover.src = book.cover.replace("-L.jpg", "-M.jpg");
   frontCover.alt = "";
   frontCover.loading = "lazy";
   frontCover.draggable = false;
-  frontCover.addEventListener("error", () => frontCover.remove(), {
-    once: true,
-  });
-  if (book.cover) front.append(frontCover);
+  attachCover(frontCover, book, { visibilityTarget: slot });
+  front.append(frontCover);
   object.append(spine, front, node("span", "book-top"));
   button.append(object);
   button.addEventListener("click", () => {
@@ -229,6 +226,9 @@ function emptyShelf(status, filtered) {
   return empty;
 }
 function render() {
+  $("#search-feedback").hidden = !state.query || state.loading || state.failed ||
+    !(state.approximate.read || state.approximate.recommended) || !state.books.length;
+  $("#search-feedback").textContent = "Showing close matches where no exact result was found. Check the title and author.";
   const read = visibleBooks("read"),
     recommended = visibleBooks("recommended");
   const filtered = Boolean(state.query.trim() || state.genre !== "All");
@@ -236,20 +236,25 @@ function render() {
     ? "Loading the shelves…"
     : state.failed
       ? "Library unavailable"
-      : `${read.length} ${filtered ? "matching " : ""}${read.length === 1 ? "volume" : "volumes"}`;
+      : `${read.length < state.counts.read ? `${read.length} of ` : ""}${state.counts.read} ${filtered ? "matching " : ""}${state.counts.read === 1 ? "volume" : "volumes"}`;
   $("#recommended-count").textContent = state.loading
     ? ""
     : state.failed
       ? "Unavailable"
-      : `${recommended.length} ${recommended.length === 1 ? "book" : "books"}`;
+      : `${recommended.length < state.counts.recommended ? `${recommended.length} of ` : ""}${state.counts.recommended} ${state.counts.recommended === 1 ? "recommendation" : "recommendations"}`;
   $("#clear-search").hidden = !state.query;
-  $(".filters").hidden = state.books.length === 0;
+  $(".filters").hidden = state.books.length === 0 && !filtered;
   $("#shelf-hint").hidden = !read.length;
   $("#manage-library").hidden = !state.editable;
+  $("#add-book").hidden = !state.editable;
   for (const [status, books] of [
     ["read", read],
     ["recommended", recommended],
   ]) {
+    const more = $(`#${status}-more`);
+    more.hidden = state.loading || state.failed || !state.cursors[status];
+    more.disabled = state.paging[status];
+    more.textContent = state.paging[status] ? "Loading…" : "Load more ↓";
     const track = $(`#${status}-track`);
     track.replaceChildren(...books.map(bookButton));
     if (!books.length) track.append(emptyShelf(status, filtered));
@@ -258,26 +263,70 @@ function render() {
   hideTooltip();
 }
 async function refreshLibrary() {
+  clearTimeout(filterTimer);
+  libraryController?.abort();
+  const controller = new AbortController();
+  libraryController = controller;
+  const generation = ++libraryGeneration;
   state.loading = true;
   state.failed = false;
+  state.books = [];
+  state.paging = { read: false, recommended: false };
   $("#library-error").hidden = true;
   render();
   try {
-    const result = await loadLibrary();
+    const result = await loadLibrary({
+      query: state.query, genre: state.genre, signal: controller.signal,
+    });
+    if (generation !== libraryGeneration) return;
     state.books = [
       ...result.read.map((book) => decorateBook(book, "read")),
       ...result.recommended.map((book) => decorateBook(book, "recommended")),
     ];
     state.editable = result.editable;
+    state.counts = result.counts;
+    state.cursors = result.cursors;
+    state.approximate = result.approximate;
   } catch (error) {
+    if (generation !== libraryGeneration || controller.signal.aborted) return;
     state.failed = true;
+    state.editable = false;
     $("#library-error-text").textContent = error.message;
     $("#library-error").hidden = false;
   } finally {
-    state.loading = false;
-    render();
+    if (generation === libraryGeneration) {
+      state.loading = false;
+      render();
+    }
   }
 }
+async function moreBooks(shelf) {
+  if (!state.cursors[shelf] || state.paging[shelf] || state.loading) return;
+  const generation = libraryGeneration;
+  state.paging[shelf] = true;
+  render();
+  try {
+    const result = await loadPage(shelf, {
+      query: state.query, genre: state.genre,
+      cursor: state.cursors[shelf], signal: libraryController.signal,
+    });
+    if (generation !== libraryGeneration) return;
+    const existing = new Set(visibleBooks(shelf).map(book => book.id));
+    state.books.push(...result.books
+      .filter(book => !existing.has(book.id))
+      .map(book => decorateBook(book, shelf)));
+    state.cursors[shelf] = result.cursor;
+  } catch (error) {
+    if (generation === libraryGeneration) toast(error.message);
+  } finally {
+    if (generation === libraryGeneration) {
+      state.paging[shelf] = false;
+      render();
+    }
+  }
+}
+for (const shelf of ["read", "recommended"])
+  $(`#${shelf}-more`).addEventListener("click", () => moreBooks(shelf));
 function errorAt(id, message) {
   $(id).textContent = message;
   $(id).hidden = !message;
@@ -313,18 +362,19 @@ for (const genre of genres) {
     state.genre = genre;
     for (const other of $("#genre-filters").children)
       other.setAttribute("aria-pressed", String(other === button));
-    render();
+    refreshLibrary();
   });
   $("#genre-filters").append(button);
 }
 $("#shelf-search").addEventListener("input", (event) => {
   state.query = event.target.value;
-  render();
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(refreshLibrary, 250);
 });
 $("#clear-search").addEventListener("click", () => {
   state.query = "";
   $("#shelf-search").value = "";
-  render();
+  refreshLibrary();
   $("#shelf-search").focus();
 });
 for (const viewport of document.querySelectorAll(".shelf-viewport")) {
@@ -437,11 +487,10 @@ function openBook(id) {
     node("span", "", book.author),
   );
   cover.append(coverType);
-  if (book.cover) {
+  {
     const image = node("img");
-    image.src = book.cover;
     image.alt = `${book.title} book cover`;
-    image.addEventListener("error", () => image.remove(), { once: true });
+    attachCover(image, book, { size: "L" });
     cover.append(image);
   }
   const info = node("div", "detail-info"),
@@ -451,7 +500,7 @@ function openBook(id) {
     node(
       "p",
       "eyebrow",
-      book.status === "read" ? "On the finished shelf" : "Recommended to me",
+      book.status === "read" ? readingLabels[book.readingStatus] : "Recommended to me",
     ),
     title,
     node("p", "detail-author", book.author),
@@ -546,6 +595,7 @@ function openEntry(shelf = "recommended") {
   $("#lookup-form").reset();
   $("#manual-form").reset();
   $("#entry-form").reset();
+  $("#entry-extra-details").open = false;
   $("#lookup-results").replaceChildren();
   $("#lookup-status").textContent =
     "Type a title, author, or ISBN to search Open Library.";
@@ -553,31 +603,29 @@ function openEntry(shelf = "recommended") {
   $("#lookup-results").removeAttribute("aria-busy");
   $("#lookup-form button").disabled = false;
   $("#entry-title").textContent =
-    shelf === "read" ? "Add a finished book." : "Recommend a book.";
+    shelf === "read" ? "Add a book." : "Recommend a book.";
   $("#entry-eyebrow").textContent =
     shelf === "read" ? "One for the archive" : "Good books are better shared";
   $("#entry-description").textContent =
     shelf === "read"
-      ? "Find the book and add your thoughts."
-      : "What should I read next? Leave a little something on my shelf.";
+      ? "Find a book, choose your reading status, and save."
+      : "Find a book you’d like me to read.";
   $("#recommendation-fields").hidden = shelf === "read";
   $("#recommender-name").required = shelf === "recommended";
   $("#reading-fields").hidden = shelf !== "read";
-  $("#save-entry").textContent = state.editable
-    ? "Save to shelf"
-    : "Continue on GitHub ↗";
-  $("#entry-destination").textContent = state.editable
+  $("#save-entry").textContent = shelf === "read" ? "Save to library" : "Recommend book";
+  $("#entry-destination").textContent = shelf === "read"
     ? "Saved to your library."
-    : "Your recommendation opens a GitHub issue for review. A GitHub account is required; your name and note will be public.";
+    : "Your name and recommendation will appear publicly. No account is required.";
   showPanel("#lookup-panel");
   showDialog($("#recommend-dialog"));
   $("#lookup").focus();
 }
 function chooseBook(book) {
   cancelLookup();
-  selectedBook = book;
+  selectedBook = { ...book, id: crypto.randomUUID() };
   const selected = $("#recommend-selection"),
-    jacket = resultJacket(book),
+    jacket = resultJacket(selectedBook),
     meta = node("div");
   meta.append(node("strong", "", book.title), node("small", "", book.author));
   selected.replaceChildren(jacket, meta);
@@ -585,7 +633,7 @@ function chooseBook(book) {
   showPanel("#entry-form");
   (entryShelf === "recommended"
     ? $("#recommender-name")
-    : $("#entry-genre")
+    : $("#entry-reading-status")
   ).focus();
 }
 async function lookup() {
@@ -604,7 +652,9 @@ async function lookup() {
     const books = await searchCatalogue(query, { signal: controller.signal });
     if (generation !== searchGeneration) return;
     $("#lookup-status").textContent = books.length
-      ? books.some((book) => book.relatedMatch)
+      ? books.some((book) => book.spellingMatch)
+        ? "Closest spelling matches — check the title and author."
+        : books.some((book) => book.relatedMatch)
         ? "Related matches — check the title and author."
         : "Choose the right book or edition."
       : "No books found. Try another search or enter it manually.";
@@ -620,7 +670,7 @@ async function lookup() {
           node("strong", "", book.title),
           node("small", "", book.author),
         );
-        const exists = state.books.some(
+        const exists = entryShelf === "read" && state.books.some(
           (item) => item.status === entryShelf && sameBook(item, book),
         );
         const pick = node(
@@ -707,17 +757,16 @@ $("#choose-another").addEventListener("click", () => {
   $("#lookup").focus();
 });
 $("#recommend-book").addEventListener("click", () => openEntry());
+$("#add-book").addEventListener("click", () => openEntry("read"));
 $("#recommend-dialog").addEventListener("close", () => {
   // A queued close event can arrive after the same dialog has been reopened.
   if (!$("#recommend-dialog").open) cancelLookup();
 });
 async function persist(operation, shelf, book) {
   const result = await saveBook(operation, shelf, book);
-  state.books = [
-    ...state.books.filter((item) => item.status !== shelf),
-    ...result.books.map((item) => decorateBook(item, shelf)),
-  ];
-  render();
+  clearFilters();
+  await refreshLibrary();
+  return result;
 }
 $("#entry-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -726,36 +775,32 @@ $("#entry-form").addEventListener("submit", async (event) => {
     const book = validateBook(
       {
         ...selectedBook,
-        id: crypto.randomUUID(),
+        id: selectedBook.id,
         genre: $("#entry-genre").value,
         recommendedBy: $("#recommender-name").value,
         note: $("#recommend-note").value,
         notes: $("#entry-notes").value,
         rating: entryShelf === "read" ? $("#entry-rating").value : 0,
+        readingStatus: $("#entry-reading-status").value,
       },
       entryShelf,
     );
     if (
-      state.books.some(
+      entryShelf === "read" && state.books.some(
         (item) => item.status === entryShelf && sameBook(item, book),
       )
     )
       throw Error("This book is already on the shelf.");
-    if (!state.editable) {
-      location.assign(recommendationURL(book));
-      return;
-    }
     $("#save-entry").disabled = true;
     errorAt("#entry-error", "");
-    await persist("upsert", entryShelf, book);
+    const saved = await persist("upsert", entryShelf, book);
     closeDialog($("#recommend-dialog"));
-    clearFilters();
-    document.querySelector(`[data-book-id="${book.id}"]`)?.scrollIntoView({
+    document.querySelector(`[data-book-id="${saved.id}"]`)?.scrollIntoView({
       behavior: reducedMotion.matches ? "instant" : "smooth",
       block: "center",
       inline: "center",
     });
-    toast("Book saved to your library.");
+    toast(entryShelf === "read" ? "Book saved to your library." : "Your recommendation is saved. Thank you!");
   } catch (error) {
     errorAt("#entry-error", error.message);
   } finally {
@@ -790,6 +835,7 @@ function openEditor(book) {
     ["#edit-isbn", book.isbn],
     ["#edit-genre", book.genre],
     ["#edit-rating", book.rating],
+    ["#edit-reading-status", book.readingStatus || "read"],
     ["#edit-notes", book.notes],
     ["#edit-recommender", book.recommendedBy],
     ["#edit-note", book.note],
@@ -814,6 +860,7 @@ $("#edit-form").addEventListener("submit", async (event) => {
         isbn: $("#edit-isbn").value,
         genre: $("#edit-genre").value,
         rating: $("#edit-rating").value,
+        readingStatus: $("#edit-reading-status").value,
         notes: $("#edit-notes").value,
         recommendedBy: $("#edit-recommender").value,
         note: $("#edit-note").value,
