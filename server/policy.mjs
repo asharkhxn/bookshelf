@@ -9,7 +9,8 @@ export function contentSecurityPolicy(config = {}) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "style-src-elem 'self' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' https://covers.openlibrary.org data:",
+    // Open Library redirects older covers through Internet Archive image servers.
+    "img-src 'self' https://covers.openlibrary.org https://archive.org https://*.us.archive.org data:",
     `connect-src 'self' https://openlibrary.org${supabaseUrl ? ` ${supabaseUrl}` : ""}`,
     "object-src 'none'",
     "base-uri 'none'",

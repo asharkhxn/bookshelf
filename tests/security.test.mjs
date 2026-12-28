@@ -107,9 +107,10 @@ test("page policy restricts the database origin and disallows unused browser act
   const policy = contentSecurityPolicy(config);
   for (const directive of ["default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-src 'none'", "worker-src 'none'"])
     assert.ok(policy.split("; ").includes(directive));
-  assert.ok(policy.includes(`connect-src 'self' https://openlibrary.org ${config.supabaseUrl}`));
-  assert.equal(policy.includes("*"), false);
-  assert.ok(policy.split("; ").includes("img-src 'self' https://covers.openlibrary.org data:"));
+  assert.ok(policy.split("; ").includes("script-src 'self'"));
+  assert.ok(policy.split("; ").includes(`connect-src 'self' https://openlibrary.org ${config.supabaseUrl}`));
+  assert.equal(policy.split("; ").filter(directive => !directive.startsWith("img-src ")).join("; ").includes("*"), false);
+  assert.ok(policy.split("; ").includes("img-src 'self' https://covers.openlibrary.org https://archive.org https://*.us.archive.org data:"));
   assert.equal(policy.includes(config.supabaseSecretKey), false);
   assert.equal(contentSecurityPolicy().includes("supabase"), false);
   const input = '<meta http-equiv="Content-Security-Policy" content="default-src *" />';
