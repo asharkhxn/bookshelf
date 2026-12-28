@@ -143,15 +143,7 @@ export function decorateBook(book, status) {
     height: 205 + ((hash >>> 8) % 46),
     lean: hash % 9 === 0 ? -2 : 0,
     face: ["serif", "sans", "serif", "mono"][hash % 4],
-    cover: coverURL(book),
   };
-}
-export function coverURL(book, size = "L") {
-  if (book.coverId)
-    return `https://covers.openlibrary.org/b/id/${book.coverId}-${size}.jpg?default=false`;
-  if (book.isbn)
-    return `https://covers.openlibrary.org/b/isbn/${book.isbn}-${size}.jpg?default=false`;
-  return "";
 }
 export function filterBooks(books, query = "", genre = "All") {
   const term = query.trim().toLocaleLowerCase();

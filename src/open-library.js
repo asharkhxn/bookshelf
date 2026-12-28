@@ -5,10 +5,8 @@ async function drain() {
   running = true;
   try {
     while (pending.length) {
-      pending.sort((a, b) => a.priority - b.priority);
       const delay = Math.max(0, pending[0].interval - (Date.now() - lastStarted));
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      pending.sort((a, b) => a.priority - b.priority);
       const job = pending.shift();
       if (!job) continue;
       job.signal?.removeEventListener("abort", job.abort);
@@ -37,17 +35,17 @@ async function drain() {
   } finally { running = false; }
 }
 
-// Cover recovery shares the provider's rate limit, behind interactive searches.
+// Queue catalogue searches at the provider's request rate, dropping cancelled inputs.
 export function requestOpenLibrary(path, {
-  params = {}, signal, fetcher = fetch, requestIntervalMs = 1100, priority = 0,
+  params = {}, signal, fetcher = fetch, requestIntervalMs = 1100,
 } = {}) {
   signal?.throwIfAborted();
-  if (!/^\/(?:search\.json|api\/books|works\/OL\d+W\.json)$/.test(path))
+  if (path !== "/search.json")
     throw Error("Invalid Open Library resource.");
   const url = new URL(path, "https://openlibrary.org");
   url.search = new URLSearchParams(params);
   return new Promise((resolve, reject) => {
-    const job = { url, signal, fetcher, priority, interval: requestIntervalMs, resolve, reject };
+    const job = { url, signal, fetcher, interval: requestIntervalMs, resolve, reject };
     job.abort = () => {
       const index = pending.indexOf(job);
       if (index !== -1) pending.splice(index, 1);

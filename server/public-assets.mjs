@@ -5,7 +5,6 @@ export const publicAssets = Object.freeze([
   "src/bootstrap.js",
   "src/books.js",
   "src/catalogue.js",
-  "src/covers.js",
   "src/open-library.js",
   "src/search.js",
   "src/config.js",

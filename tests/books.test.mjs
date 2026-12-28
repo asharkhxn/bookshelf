@@ -67,11 +67,12 @@ test("does not accept duplicate IDs, editions, or equivalent title and author", 
   assert.throws(() => validateCollection({}, "read"), /array/);
   assert.deepEqual(validateCollection([], "recommended"), []);
 });
-test("missing covers have a clean fallback; rendering style is stable", () => {
-  const value = validateBook({ ...book, isbn: "" }, "read"),
+test("book styling is stable and does not create remote image URLs", () => {
+  const value = validateBook({ ...book, coverId: 123 }, "read"),
     a = decorateBook(value, "read"),
     b = decorateBook(value, "read");
-  assert.equal(a.cover, "");
+  assert.equal(Object.hasOwn(a, "cover"), false);
+  assert.equal(a.coverId, 123);
   assert.equal(a.color, b.color);
   assert.ok(a.width >= 28 && a.height >= 205);
 });

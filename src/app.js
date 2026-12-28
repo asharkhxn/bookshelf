@@ -6,7 +6,6 @@ import {
   validISBN,
 } from "./books.js";
 import { searchCatalogue } from "./catalogue.js";
-import { attachCover } from "./covers.js";
 import { loadLibrary, loadPage, saveBook } from "./library.js";
 const $ = (selector) => document.querySelector(selector);
 const state = {
@@ -64,43 +63,19 @@ function resultJacket(book) {
   design.append(node("strong", "", book.title), node("small", "", book.author));
   jacket.append(design);
   paintBook(jacket, decorateBook(book, entryShelf));
-  {
-    jacket.type = "button";
-    jacket.setAttribute("aria-label", `View cover of ${book.title}`);
-    jacket.title = "View full cover";
-    jacket.addEventListener("click", () => viewCover(book));
-    const image = node("img");
-    image.alt = `${book.title} cover`;
-    image.loading = "lazy";
-    attachCover(image, book, {
-      onResolved: coverId => { if (coverId) book.coverId = coverId; },
-      onUnavailable: () => {
-        jacket.title = "Catalogue cover unavailable";
-        jacket.setAttribute(
-          "aria-label",
-          `Cover unavailable for ${book.title}`,
-        );
-      },
-    });
-    jacket.append(image);
-  }
+  jacket.type = "button";
+  jacket.setAttribute("aria-label", `View cover of ${book.title}`);
+  jacket.title = "View full cover";
+  jacket.addEventListener("click", () => viewCover(book));
   return jacket;
 }
 function viewCover(book) {
   $("#cover-title").textContent = book.title;
   $("#cover-author").textContent = book.author;
-  const image = node("img");
-  image.alt = `${book.title} front cover`;
-  const fallback = node("div", "designed-cover");
-  paintBook(fallback, decorateBook(book, entryShelf));
-  fallback.append(node("span", "", "✦"), node("strong", "", book.title), node("small", "", book.author));
-  const caption = node("p", "lookup-caption", "Finding the best available cover…");
-  attachCover(image, book, {
-    size: "L",
-    onResolved: coverId => { if (coverId) book.coverId = coverId; fallback.hidden = true; caption.textContent = "Cover from Open Library."; },
-    onUnavailable: () => { caption.textContent = "No catalogue cover available. Showing a designed title and author cover."; },
-  });
-  $("#cover-image").replaceChildren(fallback, image, caption);
+  const design = node("div", "designed-cover");
+  paintBook(design, decorateBook(book, entryShelf));
+  design.append(node("span", "", "✦"), node("strong", "", book.title), node("small", "", book.author));
+  $("#cover-image").replaceChildren(design);
   showDialog($("#cover-dialog"));
 }
 function node(tag, className, text) {
@@ -136,12 +111,6 @@ function bookButton(book) {
   const object = node("span", "book-object");
   object.setAttribute("aria-hidden", "true");
   const spine = node("span", "spine");
-  const texture = node("img", "spine-cover");
-  texture.alt = "";
-  texture.loading = "lazy";
-  texture.draggable = false;
-  attachCover(texture, book, { visibilityTarget: slot });
-  spine.append(texture);
   const title = node("span", "spine-title");
   title.append(node("span", "", book.title));
   spine.append(title);
@@ -149,12 +118,6 @@ function bookButton(book) {
   spine.append(node("span", "spine-mark", "✦"));
   const front = node("span", "book-front");
   front.append(node("strong", "", book.title), node("small", "", book.author));
-  const frontCover = node("img", "front-cover");
-  frontCover.alt = "";
-  frontCover.loading = "lazy";
-  frontCover.draggable = false;
-  attachCover(frontCover, book, { visibilityTarget: slot });
-  front.append(frontCover);
   object.append(spine, front, node("span", "book-top"));
   button.append(object);
   button.addEventListener("click", () => {
@@ -487,12 +450,6 @@ function openBook(id) {
     node("span", "", book.author),
   );
   cover.append(coverType);
-  {
-    const image = node("img");
-    image.alt = `${book.title} book cover`;
-    attachCover(image, book, { size: "L" });
-    cover.append(image);
-  }
   const info = node("div", "detail-info"),
     title = node("h2", "", book.title);
   title.id = "detail-title";
