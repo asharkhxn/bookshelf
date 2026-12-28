@@ -6,6 +6,7 @@ import {
   validISBN,
 } from "./books.js";
 import { searchCatalogue } from "./catalogue.js";
+import { attachCover } from "./covers.js";
 import { loadLibrary, loadPage, saveBook } from "./library.js";
 const $ = (selector) => document.querySelector(selector);
 const state = {
@@ -67,6 +68,7 @@ function resultJacket(book) {
   jacket.setAttribute("aria-label", `View cover of ${book.title}`);
   jacket.title = "View full cover";
   jacket.addEventListener("click", () => viewCover(book));
+  appendCover(jacket, book);
   return jacket;
 }
 function viewCover(book) {
@@ -75,6 +77,7 @@ function viewCover(book) {
   const design = node("div", "designed-cover");
   paintBook(design, decorateBook(book, entryShelf));
   design.append(node("span", "", "✦"), node("strong", "", book.title), node("small", "", book.author));
+  appendCover(design, book, { size: "L", lazy: false });
   $("#cover-image").replaceChildren(design);
   showDialog($("#cover-dialog"));
 }
@@ -87,6 +90,13 @@ function node(tag, className, text) {
 function paintBook(element, book) {
   element.style.setProperty("--book-color", book.color);
   element.style.setProperty("--book-ink", book.ink);
+}
+function appendCover(container, book, { size = "M", className = "", lazy = true, decorative = false } = {}) {
+  const image = node("img", `catalogue-cover ${className}`.trim());
+  image.alt = decorative ? "" : `${book.title} cover`;
+  image.loading = lazy ? "lazy" : "eager";
+  image.draggable = false;
+  if (attachCover(image, book, { size })) container.append(image);
 }
 function visibleBooks(status) {
   return state.books.filter((book) => book.status === status);
@@ -111,6 +121,7 @@ function bookButton(book) {
   const object = node("span", "book-object");
   object.setAttribute("aria-hidden", "true");
   const spine = node("span", "spine");
+  appendCover(spine, book, { className: "spine-cover", decorative: true });
   const title = node("span", "spine-title");
   title.append(node("span", "", book.title));
   spine.append(title);
@@ -118,6 +129,7 @@ function bookButton(book) {
   spine.append(node("span", "spine-mark", "✦"));
   const front = node("span", "book-front");
   front.append(node("strong", "", book.title), node("small", "", book.author));
+  appendCover(front, book, { className: "front-cover", decorative: true });
   object.append(spine, front, node("span", "book-top"));
   button.append(object);
   button.addEventListener("click", () => {
@@ -450,6 +462,7 @@ function openBook(id) {
     node("span", "", book.author),
   );
   cover.append(coverType);
+  appendCover(cover, book, { size: "L", lazy: false });
   const info = node("div", "detail-info"),
     title = node("h2", "", book.title);
   title.id = "detail-title";

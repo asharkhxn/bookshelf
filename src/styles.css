@@ -1208,6 +1208,7 @@ button:disabled {
   min-height: 160px;
 }
 .designed-cover {
+  position: relative;
   width: min(240px, 70vw);
   min-height: 330px;
   margin: auto;
@@ -1245,6 +1246,25 @@ button:disabled {
 }
 .mini-cover small {
   font: 6px/1.2 var(--sans);
+}
+.catalogue-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--book-color);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.spine-cover {
+  width: auto;
+  max-width: none;
+  opacity: 0.2;
+  mix-blend-mode: luminosity;
+}
+.book-front .front-cover {
+  object-fit: cover;
 }
 @media (max-width: 700px) {
   .cover-dialog {

@@ -9,7 +9,7 @@ export function contentSecurityPolicy(config = {}) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "style-src-elem 'self' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' data:",
+    "img-src 'self' https://covers.openlibrary.org data:",
     `connect-src 'self' https://openlibrary.org${supabaseUrl ? ` ${supabaseUrl}` : ""}`,
     "object-src 'none'",
     "base-uri 'none'",
